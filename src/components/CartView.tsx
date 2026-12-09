@@ -32,6 +32,7 @@ interface CartViewProps {
   cart: CartItem[];
   fiscalConfig: FiscalConfig;
   receipts: Receipt[];
+  preferredPayment?: PaymentMethod;
   onUpdateCartQuantity: (productId: string, nextQuantity: number) => void;
   onClearCart: () => void;
   onConfirmPurchase: (
@@ -74,6 +75,7 @@ export function CartView({
   cart,
   fiscalConfig,
   receipts,
+  preferredPayment = 'Tarjeta',
   onUpdateCartQuantity,
   onClearCart,
   onConfirmPurchase,
@@ -81,7 +83,7 @@ export function CartView({
   onOpenReceipt,
   onGoToStore,
 }: CartViewProps) {
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Tarjeta');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(preferredPayment);
   const [cashTenderedStr, setCashTenderedStr] = useState('');
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [showFiscalEditor, setShowFiscalEditor] = useState(false);

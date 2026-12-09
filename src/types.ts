@@ -81,3 +81,57 @@ export interface LedDayConfig {
   softBg: string;
   inkOnAccent: string;
 }
+
+export interface NeonTheme {
+  id: string;
+  name: string;
+  hex: string;
+  secondaryHex: string;
+  coreHex: string;
+  textHex: string;
+  inkOnAccent: string;
+}
+
+export type OrderStatus =
+  | 'Confirmado'
+  | 'Preparando'
+  | 'En reparto'
+  | 'Entregado'
+  | 'Cancelado';
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  receiptId: string;
+  receiptNumber: string;
+  createdAt: string;
+  status: OrderStatus;
+  lines: ReceiptLine[];
+  totalCents: number;
+  paymentMethod: PaymentMethod;
+  customerName: string;
+  shippingAddress: string;
+  estimatedDelivery: string;
+}
+
+export interface UserProfile {
+  name: string;
+  email: string;
+  phone: string;
+  shoeSize: string;
+  clothingSize: string;
+  address: string;
+  city: string;
+  postalCode: string;
+  preferredPayment: PaymentMethod;
+  notifyDrops: boolean;
+  notifyRestocks: boolean;
+}
+
+export type UserSection =
+  | 'resumen'
+  | 'carro'
+  | 'stock'
+  | 'pedidos'
+  | 'favoritos'
+  | 'cuenta';

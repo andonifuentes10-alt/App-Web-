@@ -1,12 +1,29 @@
-import { DEFAULT_FISCAL_CONFIG, INITIAL_PRODUCTS } from '../data/initialData';
-import type { CartItem, FiscalConfig, Product, Receipt } from '../types';
+import {
+  DEFAULT_FISCAL_CONFIG,
+  DEFAULT_USER_PROFILE,
+  INITIAL_PRODUCTS,
+} from '../data/initialData';
+import type {
+  CartItem,
+  FiscalConfig,
+  Order,
+  Product,
+  Receipt,
+  UserProfile,
+} from '../types';
+import { DEFAULT_NEON_ID, getNeonThemeById } from './ledCycle';
 
 const STORAGE_KEYS = {
   products: 'kt_urban_products_v5',
   cart: 'kt_urban_cart_v1',
   receipts: 'kt_urban_receipts_v1',
+  orders: 'kt_urban_orders_v1',
+  favorites: 'kt_urban_favorites_v1',
+  userProfile: 'kt_urban_user_profile_v1',
   sequence: 'kt_urban_receipt_seq_v1',
   fiscal: 'kt_urban_fiscal_v1',
+  neonColor: 'kt_urban_neon_color_v1',
+  neonIntense: 'kt_urban_neon_intense_v1',
 } as const;
 
 function safeReadJson<T>(key: string, fallback: T): T {
@@ -101,4 +118,58 @@ export function loadFiscalConfig(): FiscalConfig {
 
 export function saveFiscalConfig(config: FiscalConfig): void {
   safeWriteJson(STORAGE_KEYS.fiscal, config);
+}
+
+export function loadNeonColorId(): string {
+  const id = safeReadJson<string>(STORAGE_KEYS.neonColor, DEFAULT_NEON_ID);
+  return typeof id === 'string' ? getNeonThemeById(id).id : DEFAULT_NEON_ID;
+}
+
+export function saveNeonColorId(colorId: string): void {
+  safeWriteJson(STORAGE_KEYS.neonColor, getNeonThemeById(colorId).id);
+}
+
+export function loadNeonIntense(): boolean {
+  const intense = safeReadJson<boolean>(STORAGE_KEYS.neonIntense, true);
+  return typeof intense === 'boolean' ? intense : true;
+}
+
+export function saveNeonIntense(intense: boolean): void {
+  safeWriteJson(STORAGE_KEYS.neonIntense, intense);
+}
+
+export function loadOrders(): Order[] {
+  const raw = safeReadJson<Order[]>(STORAGE_KEYS.orders, []);
+  return Array.isArray(raw) ? raw : [];
+}
+
+export function saveOrders(orders: Order[]): void {
+  safeWriteJson(STORAGE_KEYS.orders, orders);
+}
+
+export function loadFavorites(): string[] {
+  const raw = safeReadJson<string[]>(STORAGE_KEYS.favorites, []);
+  return Array.isArray(raw)
+    ? raw.filter((id): id is string => typeof id === 'string')
+    : [];
+}
+
+export function saveFavorites(favorites: string[]): void {
+  safeWriteJson(STORAGE_KEYS.favorites, favorites);
+}
+
+export function loadUserProfile(): UserProfile {
+  const raw = safeReadJson<Partial<UserProfile> | null>(
+    STORAGE_KEYS.userProfile,
+    null,
+  );
+  if (!raw || typeof raw !== 'object') return DEFAULT_USER_PROFILE;
+  return {
+    ...DEFAULT_USER_PROFILE,
+    ...raw,
+  };
+}
+
+export function saveUserProfile(profile: UserProfile): void {
+  safeWriteJson(STORAGE_KEYS.userProfile, profile);
 }

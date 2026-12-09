@@ -1,10 +1,13 @@
 import type {
   CartItem,
   FiscalConfig,
+  Order,
+  OrderStatus,
   PaymentMethod,
   Product,
   Receipt,
   ReceiptLine,
+  UserProfile,
 } from '../types';
 import { calculateCashChangeCents, calculateFiscalTotals, toCents } from './pricing';
 
@@ -222,5 +225,159 @@ export function checkoutOrder(params: {
     cart: [],
     receipt,
     nextSequence: nextSequence + 1,
+  };
+}
+
+export const ORDER_FLOW: readonly OrderStatus[] = [
+  'Confirmado',
+  'Preparando',
+  'En reparto',
+  'Entregado',
+];
+
+export function formatOrderNumber(sequence: number, date: Date): string {
+  const year = date.getFullYear();
+  return `PED-${year}-${String(sequence).padStart(5, '0')}`;
+}
+
+export function createOrderFromReceipt(
+  receipt: Receipt,
+  profile: UserProfile,
+): Order {
+  const createdDate = new Date(receipt.issuedAt);
+  const etaDate = new Date(createdDate.getTime() + 2 * 86_400_000);
+  const shippingParts = [profile.address, profile.postalCode, profile.city]
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  return {
+    id: `ord-${receipt.sequence}-${createdDate.getTime()}`,
+    orderNumber: formatOrderNumber(receipt.sequence, createdDate),
+    receiptId: receipt.id,
+    receiptNumber: receipt.number,
+    createdAt: receipt.issuedAt,
+    status: 'Confirmado',
+    lines: receipt.lines.map((line) => ({ ...line })),
+    totalCents: receipt.totalCents,
+    paymentMethod: receipt.paymentMethod,
+    customerName: profile.name.trim() || 'Cliente K&T',
+    shippingAddress: shippingParts.join(' · ') || 'Recogida en tienda Madrid',
+    estimatedDelivery: etaDate.toLocaleDateString('es-ES', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }),
+  };
+}
+
+export function getNextOrderStatus(status: OrderStatus): OrderStatus | null {
+  const idx = ORDER_FLOW.indexOf(status);
+  if (idx < 0 || idx >= ORDER_FLOW.length - 1) return null;
+  return ORDER_FLOW[idx + 1];
+}
+
+export function advanceOrderStatus(
+  orders: readonly Order[],
+  orderId: string,
+): Order[] {
+  return orders.map((order) => {
+    if (order.id !== orderId) return order;
+    const next = getNextOrderStatus(order.status);
+    return next ? { ...order, status: next } : order;
+  });
+}
+
+export function cancelOrderAndRestoreStock(
+  orders: readonly Order[],
+  products: readonly Product[],
+  orderId: string,
+): { orders: Order[]; products: Product[]; cancelled: boolean } {
+  const target = orders.find((o) => o.id === orderId);
+  if (
+    !target ||
+    target.status === 'Entregado' ||
+    target.status === 'Cancelado'
+  ) {
+    return {
+      orders: [...orders],
+      products: [...products],
+      cancelled: false,
+    };
+  }
+
+  const restoreQty = new Map<string, number>();
+  for (const line of target.lines) {
+    restoreQty.set(
+      line.productId,
+      (restoreQty.get(line.productId) ?? 0) + line.quantity,
+    );
+  }
+
+  return {
+    orders: orders.map((o) =>
+      o.id === orderId ? { ...o, status: 'Cancelado' } : o,
+    ),
+    products: products.map((product) => {
+      const addBack = restoreQty.get(product.id) ?? 0;
+      return addBack > 0
+        ? { ...product, stock: product.stock + addBack }
+        : product;
+    }),
+    cancelled: true,
+  };
+}
+
+export interface LoyaltySummary {
+  points: number;
+  tier: 'Bronze' | 'Silver' | 'Gold' | 'VIP Black';
+  nextTier: string | null;
+  pointsToNext: number;
+  progressPercent: number;
+  totalSpentCents: number;
+}
+
+export function calculateLoyaltyStats(orders: readonly Order[]): LoyaltySummary {
+  const activeOrders = orders.filter((o) => o.status !== 'Cancelado');
+  const totalSpentCents = activeOrders.reduce((sum, o) => sum + o.totalCents, 0);
+  // 250 welcome bonus + 10 points per euro spent
+  const points = 250 + Math.floor((totalSpentCents / 100) * 10);
+
+  if (points >= 5000) {
+    return {
+      points,
+      tier: 'VIP Black',
+      nextTier: null,
+      pointsToNext: 0,
+      progressPercent: 100,
+      totalSpentCents,
+    };
+  }
+  if (points >= 2500) {
+    return {
+      points,
+      tier: 'Gold',
+      nextTier: 'VIP Black',
+      pointsToNext: 5000 - points,
+      progressPercent: Math.round(((points - 2500) / 2500) * 100),
+      totalSpentCents,
+    };
+  }
+  if (points >= 1000) {
+    return {
+      points,
+      tier: 'Silver',
+      nextTier: 'Gold',
+      pointsToNext: 2500 - points,
+      progressPercent: Math.round(((points - 1000) / 1500) * 100),
+      totalSpentCents,
+    };
+  }
+  return {
+    points,
+    tier: 'Bronze',
+    nextTier: 'Silver',
+    pointsToNext: 1000 - points,
+    progressPercent: Math.round((points / 1000) * 100),
+    totalSpentCents,
   };
 }

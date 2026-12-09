@@ -1,44 +1,69 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { ListChecks, ShoppingBag, Store } from 'lucide-react';
-import { CartView } from './components/CartView';
-import { CatalogManagerView } from './components/CatalogManagerView';
+import { Store, User } from 'lucide-react';
 import { LedFrameBadge } from './components/LedFrameBadge';
 import { ReceiptView } from './components/ReceiptView';
 import { StoreView } from './components/StoreView';
+import { UserView } from './components/UserView';
 import type {
   CartItem,
   FiscalConfig,
+  Order,
   PaymentMethod,
   Product,
   Receipt,
+  UserProfile,
+  UserSection,
 } from './types';
 import {
+  buildNeonCssVars,
+  getNeonThemeById,
+} from './utils/ledCycle';
+import {
   loadCart,
+  loadFavorites,
   loadFiscalConfig,
+  loadNeonColorId,
+  loadNeonIntense,
+  loadOrders,
   loadProducts,
   loadReceiptSequence,
   loadReceipts,
+  loadUserProfile,
   saveCart,
+  saveFavorites,
   saveFiscalConfig,
+  saveNeonColorId,
+  saveNeonIntense,
+  saveOrders,
   saveProducts,
   saveReceiptSequence,
   saveReceipts,
+  saveUserProfile,
 } from './utils/storage';
 import {
   addToCart,
   adjustProductStock,
+  advanceOrderStatus,
+  cancelOrderAndRestoreStock,
   checkoutOrder,
+  createOrderFromReceipt,
   removeProductFromStore,
   updateCartQuantity,
 } from './utils/storeLogic';
 
-type ActiveTab = 'tienda' | 'carro' | 'stock';
+type ActiveTab = 'tienda' | 'usuario';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('tienda');
+  const [userSection, setUserSection] = useState<UserSection>('resumen');
   const [products, setProducts] = useState<Product[]>(() => loadProducts());
   const [cart, setCart] = useState<CartItem[]>(() => loadCart(loadProducts()));
   const [receipts, setReceipts] = useState<Receipt[]>(() => loadReceipts());
+  const [orders, setOrders] = useState<Order[]>(() => loadOrders());
+  const [favorites, setFavorites] = useState<string[]>(() => loadFavorites());
+  const [userProfile, setUserProfile] = useState<UserProfile>(() =>
+    loadUserProfile(),
+  );
   const [receiptSequence, setReceiptSequence] = useState<number>(() =>
     loadReceiptSequence(),
   );
@@ -47,7 +72,8 @@ export function App() {
   );
   const [activeReceipt, setActiveReceipt] = useState<Receipt | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [intenseNeon, setIntenseNeon] = useState<boolean>(true);
+  const [neonColorId, setNeonColorId] = useState<string>(() => loadNeonColorId());
+  const [intenseNeon, setIntenseNeon] = useState<boolean>(() => loadNeonIntense());
 
   // Persist all core states to localStorage
   useEffect(() => {
@@ -63,12 +89,32 @@ export function App() {
   }, [receipts]);
 
   useEffect(() => {
+    saveOrders(orders);
+  }, [orders]);
+
+  useEffect(() => {
+    saveFavorites(favorites);
+  }, [favorites]);
+
+  useEffect(() => {
+    saveUserProfile(userProfile);
+  }, [userProfile]);
+
+  useEffect(() => {
     saveReceiptSequence(receiptSequence);
   }, [receiptSequence]);
 
   useEffect(() => {
     saveFiscalConfig(fiscalConfig);
   }, [fiscalConfig]);
+
+  useEffect(() => {
+    saveNeonColorId(neonColorId);
+  }, [neonColorId]);
+
+  useEffect(() => {
+    saveNeonIntense(intenseNeon);
+  }, [intenseNeon]);
 
   useEffect(() => {
     if (!toast) return;
@@ -81,17 +127,40 @@ export function App() {
     [cart],
   );
 
+  function openUserSection(section: UserSection) {
+    setUserSection(section);
+    setActiveTab('usuario');
+  }
+
   function handleAddToCart(productId: string) {
     const product = products.find((p) => p.id === productId);
     if (!product) return;
     const nextCart = addToCart(products, cart, productId);
-    if (nextCart === cart || nextCart.length === cart.length &&
-        nextCart.every((item, i) => item.quantity === cart[i]?.quantity)) {
+    if (
+      nextCart === cart ||
+      (nextCart.length === cart.length &&
+        nextCart.every((item, i) => item.quantity === cart[i]?.quantity))
+    ) {
       setToast(`Sin más unidades disponibles de ${product.name}`);
       return;
     }
     setCart(nextCart);
     setToast(`Añadido al carro: ${product.name}`);
+  }
+
+  function handleToggleFavorite(productId: string) {
+    const product = products.find((p) => p.id === productId);
+    setFavorites((prev) => {
+      const exists = prev.includes(productId);
+      if (product) {
+        setToast(
+          exists
+            ? `Quitado de favoritos: ${product.name}`
+            : `Guardado en favoritos: ${product.name}`,
+        );
+      }
+      return exists ? prev.filter((id) => id !== productId) : [productId, ...prev];
+    });
   }
 
   function handleAddProduct(newProduct: Omit<Product, 'id'>) {
@@ -114,6 +183,7 @@ export function App() {
     const result = removeProductFromStore(products, cart, productId);
     setProducts(result.products);
     setCart(result.cart);
+    setFavorites((prev) => prev.filter((id) => id !== productId));
     if (target) {
       setToast(`Eliminado del catálogo: ${target.name}`);
     }
@@ -146,24 +216,87 @@ export function App() {
       return result.error;
     }
 
+    const newOrder = createOrderFromReceipt(result.receipt, userProfile);
+
     setProducts(result.products);
     setCart(result.cart);
     setReceipts((prev) => [result.receipt, ...prev]);
+    setOrders((prev) => [newOrder, ...prev]);
     setReceiptSequence(result.nextSequence);
     setActiveReceipt(result.receipt);
-    setToast(`Compra confirmada · Tique ${result.receipt.number}`);
+    setToast(`Pedido ${newOrder.orderNumber} confirmado · Tique ${result.receipt.number}`);
     return null;
   }
 
-  const ledStyleVars = {
-    '--led-color': '#00A8FF',
-    '--led-secondary': '#5CE1FF',
-    '--led-core': '#E8FBFF',
-    '--led-glow': intenseNeon ? 'rgba(0, 168, 255, 0.85)' : 'rgba(0, 150, 255, 0.55)',
-    '--led-deep': intenseNeon ? 'rgba(0, 82, 255, 0.62)' : 'rgba(0, 72, 255, 0.36)',
-    '--led-soft': intenseNeon ? 'rgba(0, 158, 255, 0.16)' : 'rgba(0, 140, 255, 0.10)',
-    '--led-ink': '#040A14',
-  } as CSSProperties;
+  function handleAdvanceOrderStatus(orderId: string) {
+    setOrders((prev) => advanceOrderStatus(prev, orderId));
+    setToast('Estado del pedido actualizado');
+  }
+
+  function handleCancelOrder(orderId: string) {
+    const result = cancelOrderAndRestoreStock(orders, products, orderId);
+    if (!result.cancelled) return;
+    setOrders(result.orders);
+    setProducts(result.products);
+    setToast('Pedido cancelado y stock devuelto a tienda.');
+  }
+
+  function handleRepeatOrder(order: Order) {
+    let nextCart = [...cart];
+    let addedCount = 0;
+
+    for (const line of order.lines) {
+      for (let i = 0; i < line.quantity; i += 1) {
+        const updated = addToCart(products, nextCart, line.productId);
+        if (updated !== nextCart &&
+            updated.reduce((s, it) => s + it.quantity, 0) >
+              nextCart.reduce((s, it) => s + it.quantity, 0)) {
+          nextCart = updated;
+          addedCount += 1;
+        }
+      }
+    }
+
+    if (addedCount === 0) {
+      setToast('No hay stock disponible de los artículos de este pedido.');
+      return;
+    }
+
+    setCart(nextCart);
+    openUserSection('carro');
+    setToast(`${addedCount} artículo(s) añadidos de nuevo al carro.`);
+  }
+
+  function handleSaveProfile(nextProfile: UserProfile) {
+    setUserProfile(nextProfile);
+    saveUserProfile(nextProfile);
+    setToast('Perfil y preferencias guardados');
+  }
+
+  const activeNeonTheme = useMemo(
+    () => getNeonThemeById(neonColorId),
+    [neonColorId],
+  );
+
+  function handleSelectNeonColor(nextColorId: string) {
+    const theme = getNeonThemeById(nextColorId);
+    setNeonColorId(theme.id);
+    saveNeonColorId(theme.id);
+    setToast(`Neón ${theme.name} activado y guardado`);
+  }
+
+  function handleToggleIntensity() {
+    setIntenseNeon((prev) => {
+      const next = !prev;
+      saveNeonIntense(next);
+      return next;
+    });
+  }
+
+  const ledStyleVars = useMemo(
+    () => buildNeonCssVars(activeNeonTheme, intenseNeon) as CSSProperties,
+    [activeNeonTheme, intenseNeon],
+  );
 
   return (
     <div className={`led-viewport ${intenseNeon ? 'neon-ultra' : ''}`} style={ledStyleVars}>
@@ -171,7 +304,11 @@ export function App() {
       <div className="led-app-frame">
         <header className="topbar no-print">
           <div className="topbar-inner">
-            <div className="brand" onClick={() => setActiveTab('tienda')} role="button" tabIndex={0}
+            <div
+              className="brand"
+              onClick={() => setActiveTab('tienda')}
+              role="button"
+              tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -195,32 +332,31 @@ export function App() {
                 <Store size={17} />
                 <span>Tienda</span>
               </button>
-              <button
-                type="button"
-                className={`nav-tab ${activeTab === 'carro' ? 'is-active' : ''}`}
-                onClick={() => setActiveTab('carro')}
-              >
-                <ShoppingBag size={17} />
-                <span>Carro</span>
-                {totalCartItems > 0 && (
-                  <span className="nav-badge">{totalCartItems}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                className={`nav-tab ${activeTab === 'stock' ? 'is-active' : ''}`}
-                onClick={() => setActiveTab('stock')}
-                title="Gestión de stock, añadir y quitar productos"
-              >
-                <ListChecks size={17} />
-                <span>Stock</span>
-              </button>
             </nav>
 
-            <LedFrameBadge
-              intenseMode={intenseNeon}
-              onToggleIntensity={() => setIntenseNeon((prev) => !prev)}
-            />
+            <div className="topbar-right">
+              <LedFrameBadge
+                activeTheme={activeNeonTheme}
+                intenseMode={intenseNeon}
+                onSelectTheme={handleSelectNeonColor}
+                onToggleIntensity={handleToggleIntensity}
+              />
+
+              <button
+                type="button"
+                className={`nav-tab user-tab ${activeTab === 'usuario' ? 'is-active' : ''}`}
+                onClick={() => openUserSection(userSection)}
+                aria-label="Abrir pestaña de Usuario"
+              >
+                <User size={17} />
+                <span>Usuario</span>
+                {totalCartItems > 0 && (
+                  <span className="nav-badge" title={`${totalCartItems} en carro`}>
+                    {totalCartItems}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
         </header>
 
@@ -229,31 +365,38 @@ export function App() {
             <StoreView
               products={products}
               cart={cart}
+              favorites={favorites}
               onAddToCart={handleAddToCart}
               onAdjustStock={handleAdjustStock}
+              onToggleFavorite={handleToggleFavorite}
             />
           )}
-          {activeTab === 'carro' && (
-            <CartView
+
+          {activeTab === 'usuario' && (
+            <UserView
+              activeSection={userSection}
+              onSelectSection={setUserSection}
+              userProfile={userProfile}
+              onSaveProfile={handleSaveProfile}
               products={products}
               cart={cart}
-              fiscalConfig={fiscalConfig}
+              favorites={favorites}
+              orders={orders}
               receipts={receipts}
+              fiscalConfig={fiscalConfig}
+              onAddToCart={handleAddToCart}
               onUpdateCartQuantity={handleUpdateCartQuantity}
               onClearCart={handleClearCart}
               onConfirmPurchase={handleConfirmPurchase}
               onUpdateFiscalConfig={setFiscalConfig}
-              onOpenReceipt={setActiveReceipt}
-              onGoToStore={() => setActiveTab('tienda')}
-            />
-          )}
-          {activeTab === 'stock' && (
-            <CatalogManagerView
-              products={products}
-              cart={cart}
               onAddProduct={handleAddProduct}
               onAdjustStock={handleAdjustStock}
               onDeleteProduct={handleDeleteProduct}
+              onToggleFavorite={handleToggleFavorite}
+              onAdvanceOrderStatus={handleAdvanceOrderStatus}
+              onCancelOrder={handleCancelOrder}
+              onRepeatOrder={handleRepeatOrder}
+              onOpenReceipt={setActiveReceipt}
               onGoToStore={() => setActiveTab('tienda')}
             />
           )}
@@ -262,7 +405,7 @@ export function App() {
         <footer className="app-footer no-print">
           <div className="app-footer-inner">
             <span>
-              <strong>{fiscalConfig.tradeName}</strong> · Iluminación Neón Azul
+              <strong>{fiscalConfig.tradeName}</strong> · Iluminación Neón {activeNeonTheme.name}
             </span>
             <span>Precios PVP IVA incluido · Datos persistentes en navegador</span>
           </div>

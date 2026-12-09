@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Minus, Plus, Search, ShoppingBag } from 'lucide-react';
+import { Heart, Minus, Plus, Search, ShoppingBag } from 'lucide-react';
 import type { CartItem, Product, ProductCategory } from '../types';
 import { formatEur } from '../utils/pricing';
 import { getAvailableStock, getCartQty } from '../utils/storeLogic';
@@ -8,8 +8,10 @@ import { ProductArtwork } from './ProductArtwork';
 interface StoreViewProps {
   products: Product[];
   cart: CartItem[];
+  favorites: string[];
   onAddToCart: (productId: string) => void;
   onAdjustStock: (productId: string, delta: number) => void;
+  onToggleFavorite: (productId: string) => void;
 }
 
 const CATEGORIES: Array<'Todos' | ProductCategory> = [
@@ -22,8 +24,10 @@ const CATEGORIES: Array<'Todos' | ProductCategory> = [
 export function StoreView({
   products,
   cart,
+  favorites,
   onAddToCart,
   onAdjustStock,
+  onToggleFavorite,
 }: StoreViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | ProductCategory>(
     'Todos',
@@ -95,6 +99,7 @@ export function StoreView({
             const inCart = getCartQty(cart, product.id);
             const available = getAvailableStock(product, cart);
             const isOutOfStock = available <= 0;
+            const isFavorite = favorites.includes(product.id);
 
             return (
               <article
@@ -128,6 +133,26 @@ export function StoreView({
                     name={product.name}
                   />
                   <span className="category-badge">{product.category}</span>
+                  <button
+                    type="button"
+                    className={`fav-btn ${isFavorite ? 'is-active' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFavorite(product.id);
+                    }}
+                    aria-label={
+                      isFavorite
+                        ? `Quitar ${product.name} de favoritos`
+                        : `Guardar ${product.name} en favoritos`
+                    }
+                    aria-pressed={isFavorite}
+                    title={isFavorite ? 'Quitar de favoritos' : 'Guardar en favoritos'}
+                  >
+                    <Heart
+                      size={15}
+                      fill={isFavorite ? 'currentColor' : 'none'}
+                    />
+                  </button>
                   {isOutOfStock ? (
                     <span className="stock-status-badge sold-out">Agotado</span>
                   ) : available <= 2 ? (

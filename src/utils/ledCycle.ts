@@ -1,7 +1,181 @@
-import type { LedDayConfig } from '../types';
+import type { LedDayConfig, NeonTheme } from '../types';
+
+export const DEFAULT_NEON_ID = 'azul';
 
 /**
- * Exact 7-day cyclic LED sequence required:
+ * Curated palette of neon themes selectable by the user and persisted across sessions.
+ */
+export const NEON_THEMES: readonly NeonTheme[] = [
+  {
+    id: 'azul',
+    name: 'Azul Eléctrico',
+    hex: '#00A8FF',
+    secondaryHex: '#5CE1FF',
+    coreHex: '#E8FBFF',
+    textHex: '#9AEFFF',
+    inkOnAccent: '#030D19',
+  },
+  {
+    id: 'cian',
+    name: 'Cian Turquesa',
+    hex: '#00E5FF',
+    secondaryHex: '#70F8FF',
+    coreHex: '#EBFFFF',
+    textHex: '#9DFBFF',
+    inkOnAccent: '#031317',
+  },
+  {
+    id: 'menta',
+    name: 'Verde Menta',
+    hex: '#00F5B8',
+    secondaryHex: '#6EFFD8',
+    coreHex: '#ECFFF9',
+    textHex: '#9DFFE4',
+    inkOnAccent: '#02140F',
+  },
+  {
+    id: 'verde',
+    name: 'Verde Matrix',
+    hex: '#00EB6A',
+    secondaryHex: '#69FFAD',
+    coreHex: '#ECFFF4',
+    textHex: '#9AFFC7',
+    inkOnAccent: '#03140A',
+  },
+  {
+    id: 'lima',
+    name: 'Lima Ácido',
+    hex: '#A3FF12',
+    secondaryHex: '#C8FF66',
+    coreHex: '#F7FFE8',
+    textHex: '#D8FF8F',
+    inkOnAccent: '#0B1402',
+  },
+  {
+    id: 'amarillo',
+    name: 'Amarillo Láser',
+    hex: '#FFE600',
+    secondaryHex: '#FFF176',
+    coreHex: '#FFFDE8',
+    textHex: '#FFF59D',
+    inkOnAccent: '#141102',
+  },
+  {
+    id: 'naranja',
+    name: 'Naranja Neón',
+    hex: '#FF7A00',
+    secondaryHex: '#FFAD5C',
+    coreHex: '#FFF3E8',
+    textHex: '#FFC68A',
+    inkOnAccent: '#190C02',
+  },
+  {
+    id: 'rojo',
+    name: 'Rojo Carmesí',
+    hex: '#FF1E38',
+    secondaryHex: '#FF6B7D',
+    coreHex: '#FFEBEE',
+    textHex: '#FF9EAA',
+    inkOnAccent: '#FFFFFF',
+  },
+  {
+    id: 'rosa',
+    name: 'Rosa Fucsia',
+    hex: '#FF2495',
+    secondaryHex: '#FF78BF',
+    coreHex: '#FFEBF5',
+    textHex: '#FFA8D6',
+    inkOnAccent: '#FFFFFF',
+  },
+  {
+    id: 'magenta',
+    name: 'Magenta Cyber',
+    hex: '#D900FF',
+    secondaryHex: '#EE75FF',
+    coreHex: '#FBEBFF',
+    textHex: '#F4A3FF',
+    inkOnAccent: '#FFFFFF',
+  },
+  {
+    id: 'morado',
+    name: 'Morado UV',
+    hex: '#8B5CF6',
+    secondaryHex: '#B794FF',
+    coreHex: '#F3EEFF',
+    textHex: '#CEB8FF',
+    inkOnAccent: '#FFFFFF',
+  },
+  {
+    id: 'blanco',
+    name: 'Blanco Hielo',
+    hex: '#C4E2FF',
+    secondaryHex: '#F0F7FF',
+    coreHex: '#FFFFFF',
+    textHex: '#F0F7FF',
+    inkOnAccent: '#050912',
+  },
+] as const;
+
+export function getNeonThemeById(id: string): NeonTheme {
+  return NEON_THEMES.find((theme) => theme.id === id) ?? NEON_THEMES[0];
+}
+
+function hexToRgbTuple(hex: string): string {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  const num = Number.parseInt(full, 16);
+  if (Number.isNaN(num)) return '0, 168, 255';
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  return `${r}, ${g}, ${b}`;
+}
+
+/**
+ * Generates all CSS custom properties needed so the full neon frame, glows,
+ * ambient gradients, buttons, active tabs, and borders adapt to the selected color.
+ */
+export function buildNeonCssVars(
+  theme: NeonTheme,
+  intenseMode: boolean,
+): Record<string, string> {
+  const primaryRgb = hexToRgbTuple(theme.hex);
+  const secondaryRgb = hexToRgbTuple(theme.secondaryHex);
+
+  return {
+    '--led-color': theme.hex,
+    '--led-secondary': theme.secondaryHex,
+    '--led-core': theme.coreHex,
+    '--led-text': theme.textHex,
+    '--led-ink': theme.inkOnAccent,
+    '--led-glow': intenseMode ? `rgba(${primaryRgb}, 0.85)` : `rgba(${primaryRgb}, 0.55)`,
+    '--led-deep': intenseMode ? `rgba(${primaryRgb}, 0.56)` : `rgba(${primaryRgb}, 0.32)`,
+    '--led-soft': intenseMode ? `rgba(${primaryRgb}, 0.17)` : `rgba(${primaryRgb}, 0.10)`,
+    '--led-soft-strong': intenseMode
+      ? `rgba(${primaryRgb}, 0.24)`
+      : `rgba(${primaryRgb}, 0.15)`,
+    '--led-ambient-top': intenseMode
+      ? `rgba(${primaryRgb}, 0.15)`
+      : `rgba(${primaryRgb}, 0.09)`,
+    '--led-ambient-side': intenseMode
+      ? `rgba(${secondaryRgb}, 0.08)`
+      : `rgba(${secondaryRgb}, 0.05)`,
+    '--led-border': `rgba(${secondaryRgb}, 0.28)`,
+    '--led-border-strong': `rgba(${secondaryRgb}, 0.58)`,
+    '--led-sheen-mid': `rgba(${secondaryRgb}, 0.20)`,
+    '--led-sheen-end': `rgba(${primaryRgb}, 0.30)`,
+    '--border-hairline': `rgba(${secondaryRgb}, 0.16)`,
+  };
+}
+
+/**
+ * Exact 7-day cyclic LED sequence kept for compatibility & tests:
  * 1. Rojo -> 2. Naranja -> 3. Verde -> 4. Azul -> 5. Morado -> 6. Rosa -> 7. Amarillo -> (repeats)
  */
 export const LED_CYCLE: readonly LedDayConfig[] = [

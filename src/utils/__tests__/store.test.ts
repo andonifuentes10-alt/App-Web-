@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_FISCAL_CONFIG } from '../../data/initialData';
+import { DEFAULT_FISCAL_CONFIG, DEFAULT_USER_PROFILE } from '../../data/initialData';
 import type { Product } from '../../types';
-import { LED_CYCLE, getLedConfigForDate, parseLocalDateInput } from '../ledCycle';
+import {
+  buildNeonCssVars,
+  DEFAULT_NEON_ID,
+  getLedConfigForDate,
+  getNeonThemeById,
+  LED_CYCLE,
+  NEON_THEMES,
+  parseLocalDateInput,
+} from '../ledCycle';
 import { calculateFiscalTotals, toCents } from '../pricing';
 import { buildReceiptPlainText } from '../receiptExport';
 import {
   addToCart,
   adjustProductStock,
+  advanceOrderStatus,
+  calculateLoyaltyStats,
+  cancelOrderAndRestoreStock,
   checkoutOrder,
+  createOrderFromReceipt,
   getAvailableStock,
   removeProductFromStore,
 } from '../storeLogic';
@@ -150,5 +162,59 @@ describe('Stock reservation, cart clamping, and checkout', () => {
     expect(text).toContain('N.º Factura simplificada: FS-2026-00001');
     expect(text).toContain('IVA (21%)');
     expect(text).toContain('Garantía legal de conformidad');
+  });
+});
+
+describe('Neon color palette and CSS variable generation', () => {
+  it('provides at least 12 distinct neon themes with azul as default fallback', () => {
+    expect(NEON_THEMES.length).toBeGreaterThanOrEqual(12);
+    const ids = new Set(NEON_THEMES.map((t) => t.id));
+    expect(ids.size).toBe(NEON_THEMES.length);
+    expect(getNeonThemeById(DEFAULT_NEON_ID).id).toBe('azul');
+    expect(getNeonThemeById('inexistente').id).toBe('azul');
+  });
+
+  it('generates dynamic CSS variables matching the chosen neon theme and intensity', () => {
+    const rosa = getNeonThemeById('rosa');
+    const varsUltra = buildNeonCssVars(rosa, true);
+    const varsNormal = buildNeonCssVars(rosa, false);
+
+    expect(varsUltra['--led-color']).toBe('#FF2495');
+    expect(varsUltra['--led-secondary']).toBe('#FF78BF');
+    expect(varsUltra['--led-glow']).toContain('255, 36, 149, 0.85');
+    expect(varsNormal['--led-glow']).toContain('255, 36, 149, 0.55');
+  });
+});
+
+describe('User orders, tracking, cancellation, and loyalty club', () => {
+  it('creates an order from receipt, advances statuses, calculates loyalty, and restores stock on cancel', () => {
+    const cart = addToCart(sampleProducts, [], 'p1');
+    const checkout = checkoutOrder({
+      products: sampleProducts,
+      cart,
+      paymentMethod: 'Tarjeta',
+      fiscalConfig: DEFAULT_FISCAL_CONFIG,
+      nextSequence: 1,
+      now: new Date('2026-12-04T09:00:00.000Z'),
+    });
+    expect(checkout.ok).toBe(true);
+    if (!checkout.ok) return;
+
+    const order = createOrderFromReceipt(checkout.receipt, DEFAULT_USER_PROFILE);
+    expect(order.orderNumber).toBe('PED-2026-00001');
+    expect(order.status).toBe('Confirmado');
+    expect(order.totalCents).toBe(12100);
+
+    let orders = advanceOrderStatus([order], order.id);
+    expect(orders[0].status).toBe('Preparando');
+
+    const loyalty = calculateLoyaltyStats(orders);
+    expect(loyalty.points).toBe(250 + 1210);
+    expect(loyalty.tier).toBe('Silver');
+
+    const cancelled = cancelOrderAndRestoreStock(orders, checkout.products, order.id);
+    expect(cancelled.cancelled).toBe(true);
+    expect(cancelled.orders[0].status).toBe('Cancelado');
+    expect(cancelled.products[0].stock).toBe(2);
   });
 });

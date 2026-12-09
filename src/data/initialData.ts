@@ -1,4 +1,18 @@
-import type { FiscalConfig, Product } from '../types';
+import type { FiscalConfig, Product, UserProfile } from '../types';
+
+export const DEFAULT_USER_PROFILE: UserProfile = {
+  name: 'Andoni Fuentes',
+  email: 'andoni@kicksandthreads.es',
+  phone: '+34 600 123 456',
+  shoeSize: '42 EU',
+  clothingSize: 'M',
+  address: 'C/ Gran Vía, 42, 3º Izq',
+  city: 'Madrid',
+  postalCode: '28013',
+  preferredPayment: 'Tarjeta',
+  notifyDrops: true,
+  notifyRestocks: true,
+};
 
 export const DEFAULT_FISCAL_CONFIG: FiscalConfig = {
   tradeName: 'KICKS & THREADS URBAN STORE',
