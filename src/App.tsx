@@ -347,9 +347,9 @@ export function App() {
                 className={`nav-tab user-tab ${activeTab === 'usuario' ? 'is-active' : ''}`}
                 onClick={() => openUserSection(userSection)}
                 aria-label="Abrir pestaña de Usuario"
+                title="Usuario"
               >
-                <User size={17} />
-                <span>Usuario</span>
+                <User size={18} aria-hidden="true" />
                 {totalCartItems > 0 && (
                   <span className="nav-badge" title={`${totalCartItems} en carro`}>
                     {totalCartItems}

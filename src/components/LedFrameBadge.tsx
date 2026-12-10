@@ -10,6 +10,32 @@ interface LedFrameBadgeProps {
   onToggleIntensity: () => void;
 }
 
+function PaletteBrushIcon() {
+  return (
+    <svg
+      className="palette-brush-icon"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* Painter's palette */}
+      <path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6h1.8A4.7 4.7 0 0 0 21 10.5C21 6.3 17 3 12 3z" />
+      <circle cx="7.5" cy="10.5" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="10.5" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="14.5" cy="7.8" r="1.1" fill="currentColor" stroke="none" />
+      {/* Paintbrush */}
+      <path d="M21.2 2.8a1.4 1.4 0 0 1 0 2l-6.6 6.6-2-2 6.6-6.6a1.4 1.4 0 0 1 2 0z" fill="var(--led-soft-strong)" />
+      <path d="M12.6 9.4c-1.5.5-2.1 1.6-2 2.9 1.4.2 2.5-.5 3-1.9l-1-1z" fill="var(--led-secondary)" />
+    </svg>
+  );
+}
+
 export function LedFrameBadge({
   activeTheme,
   intenseMode,
@@ -51,13 +77,13 @@ export function LedFrameBadge({
         type="button"
         className={`led-pill ${isOpen ? 'is-open' : ''}`}
         onClick={() => setIsOpen((prev) => !prev)}
-        title={`Color de neón activo: ${activeTheme.name}. Haz clic para elegir otro color`}
+        title={`Personalización · Neón activo: ${activeTheme.name}`}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
       >
+        <PaletteBrushIcon />
+        <span className="led-pill-text">Personalización</span>
         <span className="led-dot" aria-hidden="true" />
-        <span className="led-pill-text">Neón {activeTheme.name}</span>
-        <span className="led-pill-mode">{intenseMode ? 'Ultra' : 'Normal'}</span>
         <ChevronDown
           size={14}
           className={`led-chevron ${isOpen ? 'is-rotated' : ''}`}
@@ -69,11 +95,11 @@ export function LedFrameBadge({
         <div
           className="led-popover"
           role="dialog"
-          aria-label="Selector de color de neón"
+          aria-label="Personalización de color neón"
         >
           <div className="led-popover-head">
             <div>
-              <strong>Color del Neón</strong>
+              <strong>Personalización · Neón {activeTheme.name}</strong>
               <span>Se recuerda al volver a abrir la app</span>
             </div>
             <button
