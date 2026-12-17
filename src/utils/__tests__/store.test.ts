@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_FISCAL_CONFIG, DEFAULT_USER_PROFILE } from '../../data/initialData';
 import type { Product } from '../../types';
+import { buildUserCloudDoc, mapFirebaseAuthError } from '../firebaseService';
 import {
   buildNeonCssVars,
   DEFAULT_NEON_ID,
@@ -216,5 +217,31 @@ describe('User orders, tracking, cancellation, and loyalty club', () => {
     expect(cancelled.cancelled).toBe(true);
     expect(cancelled.orders[0].status).toBe('Cancelado');
     expect(cancelled.products[0].stock).toBe(2);
+  });
+});
+
+describe('Firebase service helpers', () => {
+  it('builds a valid schema-compliant user cloud document and maps auth error codes', () => {
+    const doc = buildUserCloudDoc('uid-123', {
+      profile: DEFAULT_USER_PROFILE,
+      favorites: ['prod-nike-af1'],
+      neonColorId: 'rosa',
+      intenseNeon: true,
+      receiptSequence: 3,
+      fiscalConfig: DEFAULT_FISCAL_CONFIG,
+    });
+
+    expect(doc.uid).toBe('uid-123');
+    expect(doc.role).toBe('client');
+    expect(doc.neonColorId).toBe('rosa');
+    expect(doc.receiptSequence).toBe(3);
+    expect(doc.favorites).toEqual(['prod-nike-af1']);
+
+    expect(mapFirebaseAuthError({ code: 'auth/invalid-credential' })).toContain(
+      'Correo o contraseña incorrectos',
+    );
+    expect(mapFirebaseAuthError({ code: 'auth/unauthorized-domain' })).toContain(
+      'localhost',
+    );
   });
 });

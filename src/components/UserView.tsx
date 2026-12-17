@@ -1,14 +1,17 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   ArrowLeft,
   ArrowRight,
   Award,
   Bell,
   CheckCircle2,
+  Cloud,
   CreditCard,
   FileText,
   Heart,
   ListChecks,
+  LogOut,
   MapPin,
   Package,
   RefreshCw,
@@ -39,11 +42,17 @@ import {
   getNextOrderStatus,
   ORDER_FLOW,
 } from '../utils/storeLogic';
+import { AuthPanel } from './AuthPanel';
 import { CartView } from './CartView';
 import { CatalogManagerView } from './CatalogManagerView';
 import { ProductArtwork } from './ProductArtwork';
 
 interface UserViewProps {
+  authUser: FirebaseUser | null;
+  authLoading: boolean;
+  cloudSyncReady: boolean;
+  onAuthSuccess: (message: string) => void;
+  onSignOut: () => void;
   activeSection: UserSection;
   onSelectSection: (section: UserSection) => void;
   userProfile: UserProfile;
@@ -96,6 +105,11 @@ function getOrderBadgeClass(status: OrderStatus): string {
 }
 
 export function UserView({
+  authUser,
+  authLoading,
+  cloudSyncReady,
+  onAuthSuccess,
+  onSignOut,
   activeSection,
   onSelectSection,
   userProfile,
@@ -193,14 +207,64 @@ export function UserView({
     }
   }
 
+  if (authLoading) {
+    return (
+      <section className="user-section" aria-label="Área de usuario">
+        <div className="empty-cart-card">
+          <h2>Conectando con Firebase...</h2>
+          <p>Comprobando tu sesión y cargando tus datos de Firestore.</p>
+        </div>
+      </section>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <section className="user-section" aria-label="Acceso de usuario">
+        <AuthPanel onAuthSuccess={onAuthSuccess} />
+      </section>
+    );
+  }
+
   return (
     <section className="user-section" aria-label="Área de usuario">
+      {/* Firebase Auth Status Bar */}
+      <div className="user-firebase-bar">
+        <div className="firebase-status-copy">
+          <Cloud size={15} />
+          <span>
+            {cloudSyncReady
+              ? 'Sincronizado con Cloud Firestore'
+              : 'Conectando con Firestore...'}
+            {' · '}
+            <strong>{authUser.email || authUser.displayName || authUser.uid}</strong>
+          </span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs"
+          onClick={onSignOut}
+        >
+          <LogOut size={13} />
+          Cerrar sesión
+        </button>
+      </div>
+
       {/* User Hero Header */}
       <div className="user-hero-card">
         <div className="user-identity">
-          <div className="user-avatar" aria-hidden="true">
-            {getInitials(userProfile.name)}
-          </div>
+          {authUser.photoURL ? (
+            <img
+              src={authUser.photoURL}
+              alt={userProfile.name}
+              className="user-avatar-img"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <div className="user-avatar" aria-hidden="true">
+              {getInitials(userProfile.name)}
+            </div>
+          )}
           <div className="user-identity-copy">
             <div className="user-name-row">
               <h1>{userProfile.name}</h1>
@@ -839,7 +903,7 @@ export function UserView({
           <div className="panel-head">
             <h2>Datos personales, envío y preferencias</h2>
             <p>
-              Esta información se guarda en tu navegador y se utiliza para tus
+              Esta información se guarda en Firestore y se utiliza para tus
               pedidos y método de pago predeterminado en el carro.
             </p>
           </div>

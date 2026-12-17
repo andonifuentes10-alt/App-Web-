@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Heart, Minus, Plus, Search, ShoppingBag } from 'lucide-react';
+import { Cloud, Heart, LogIn, Search, ShoppingBag } from 'lucide-react';
 import type { CartItem, Product, ProductCategory } from '../types';
 import { formatEur } from '../utils/pricing';
 import { getAvailableStock, getCartQty } from '../utils/storeLogic';
@@ -9,9 +9,10 @@ interface StoreViewProps {
   products: Product[];
   cart: CartItem[];
   favorites: string[];
+  isAuthenticated?: boolean;
   onAddToCart: (productId: string) => void;
-  onAdjustStock: (productId: string, delta: number) => void;
   onToggleFavorite: (productId: string) => void;
+  onOpenAuth?: () => void;
 }
 
 const CATEGORIES: Array<'Todos' | ProductCategory> = [
@@ -25,9 +26,10 @@ export function StoreView({
   products,
   cart,
   favorites,
+  isAuthenticated = false,
   onAddToCart,
-  onAdjustStock,
   onToggleFavorite,
+  onOpenAuth,
 }: StoreViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | ProductCategory>(
     'Todos',
@@ -50,6 +52,26 @@ export function StoreView({
 
   return (
     <section className="store-section" aria-label="Catálogo de tienda">
+      {!isAuthenticated && onOpenAuth && (
+        <div className="cloud-auth-banner">
+          <div className="cloud-auth-copy">
+            <Cloud size={17} />
+            <span>
+              Inicia sesión con <strong>Correo</strong> o <strong>Google</strong>{' '}
+              para sincronizar tu carro, pedidos y stock en Cloud Firestore.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={onOpenAuth}
+          >
+            <LogIn size={14} />
+            Iniciar sesión
+          </button>
+        </div>
+      )}
+
       <div className="store-toolbar">
         <div className="filter-pills" role="tablist" aria-label="Filtrar por categoría">
           {CATEGORIES.map((cat) => (
@@ -193,38 +215,6 @@ export function StoreView({
                     <ShoppingBag size={16} />
                     {isOutOfStock ? 'Agotado' : 'Añadir al carro'}
                   </button>
-                </div>
-
-                <div
-                  className="inventory-bar"
-                  aria-label={`Gestión de stock de ${product.name}`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <span className="inventory-label">Stock tienda:</span>
-                  <div className="inventory-controls">
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => onAdjustStock(product.id, -1)}
-                      disabled={product.stock <= 0}
-                      aria-label={`Restar stock real a ${product.name}`}
-                      title="Restar 1 al inventario de tienda"
-                    >
-                      <Minus size={13} />
-                    </button>
-                    <span className="inventory-count" title="Stock físico total en tienda">
-                      {product.stock}
-                    </span>
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => onAdjustStock(product.id, 1)}
-                      aria-label={`Sumar stock real a ${product.name}`}
-                      title="Sumar 1 al inventario de tienda"
-                    >
-                      <Plus size={13} />
-                    </button>
-                  </div>
                 </div>
               </article>
             );

@@ -1,0 +1,335 @@
+rules_version = '2';
+
+// ============================================================================
+// Assumed Data Model
+// ============================================================================
+//
+// Collection: products/{productId}
+//   - id: string (required, 1..80 chars)
+//   - name: string (required, 1..120 chars)
+//   - category: string (required, 'Zapatillas' | 'Ropa' | 'Complementos')
+//   - description: string (required, 0..500 chars)
+//   - price: number (required, > 0 && <= 100000)
+//   - stock: int (required, >= 0 && <= 100000)
+//   - artwork: string (required, 1..40 chars)
+//   - accentColor: string (required, 1..30 chars)
+//   - imageUrl: string (optional, <= 500 chars, https://, http://, or /images/...)
+//   - updatedAt: string (optional, <= 40 chars)
+//
+// Collection: users/{userId}  (Private owner-only profile, preferences & store meta)
+//   - uid: string (required, must equal userId, immutable)
+//   - role: string (required, 'client' on create, immutable on update)
+//   - name: string (required, 1..80 chars)
+//   - email: string (required, 0..120 chars)
+//   - phone: string (required, 0..40 chars)
+//   - shoeSize: string (required, 1..16 chars)
+//   - clothingSize: string (required, 1..16 chars)
+//   - address: string (required, 0..200 chars)
+//   - city: string (required, 0..80 chars)
+//   - postalCode: string (required, 0..20 chars)
+//   - preferredPayment: string (required, 'Tarjeta' | 'Bizum' | 'Efectivo')
+//   - notifyDrops: bool (required)
+//   - notifyRestocks: bool (required)
+//   - favorites: list<string> (required, <= 200 items)
+//   - neonColorId: string (required, 1..30 chars)
+//   - intenseNeon: bool (required)
+//   - receiptSequence: int (required, >= 1 && <= 1000000)
+//   - fiscalConfig: map (required, exact fiscal fields)
+//   - updatedAt: string (required, 0..40 chars)
+//
+// Subcollection: users/{userId}/cart/{productId}
+//   - productId: string (required, == document ID, 1..80 chars)
+//   - quantity: int (required, >= 1 && <= 999)
+//   - updatedAt: string (required, 0..40 chars)
+//
+// Subcollection: users/{userId}/orders/{orderId}
+//   - uid: string (required, == userId, immutable)
+//   - id: string (required, == orderId, immutable)
+//   - orderNumber: string (required, 1..40 chars, immutable)
+//   - receiptId: string (required, 1..80 chars, immutable)
+//   - receiptNumber: string (required, 1..40 chars, immutable)
+//   - createdAt: string (required, 1..40 chars, immutable)
+//   - status: string (required, 'Confirmado' | 'Preparando' | 'En reparto' | 'Entregado' | 'Cancelado')
+//   - lines: list<map> (required, 1..100 items, immutable)
+//   - totalCents: int (required, >= 0 && <= 100000000, immutable)
+//   - paymentMethod: string (required, 'Tarjeta' | 'Bizum' | 'Efectivo', immutable)
+//   - customerName: string (required, 1..80 chars, immutable)
+//   - shippingAddress: string (required, 1..250 chars, immutable)
+//   - estimatedDelivery: string (required, 1..40 chars, immutable)
+//
+// Subcollection: users/{userId}/receipts/{receiptId}  (Immutable once created)
+//   - uid: string (required, == userId)
+//   - id: string (required, == receiptId)
+//   - number: string (required, 1..40 chars)
+//   - sequence: int (required, >= 1)
+//   - issuedAt: string (required, 1..40 chars)
+//   - fiscalConfig: map (required)
+//   - lines: list<map> (required, 1..100 items)
+//   - subtotalBaseCents: int (required, >= 0)
+//   - vatRate: number (required, >= 0 && <= 0.5)
+//   - vatAmountCents: int (required, >= 0)
+//   - totalCents: int (required, >= 0)
+//   - paymentMethod: string (required, 'Tarjeta' | 'Bizum' | 'Efectivo')
+//   - cashTenderedCents: int (optional, >= 0)
+//   - cashChangeCents: int (optional, >= 0)
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper Functions ────────────────────────────────────────────────────
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function isValidEmailFormat(email) {
+      return email is string &&
+        email.size() <= 120 &&
+        (email.size() == 0 ||
+          email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$'));
+    }
+
+    function isValidProductImage(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (url.size() == 0 ||
+          url.matches('^https://.*') ||
+          url.matches('^http://.*') ||
+          url.matches('^/images/.*'));
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['Tarjeta', 'Bizum', 'Efectivo'];
+    }
+
+    function isValidFiscalMap(cfg) {
+      return cfg is map &&
+        cfg.keys().hasAll([
+          'tradeName', 'legalName', 'nif', 'address', 'phone', 'email', 'vatRate'
+        ]) &&
+        cfg.keys().hasOnly([
+          'tradeName', 'legalName', 'nif', 'address', 'phone', 'email', 'vatRate'
+        ]) &&
+        cfg.tradeName is string && cfg.tradeName.size() >= 1 && cfg.tradeName.size() <= 120 &&
+        cfg.legalName is string && cfg.legalName.size() >= 1 && cfg.legalName.size() <= 120 &&
+        cfg.nif is string && cfg.nif.size() >= 1 && cfg.nif.size() <= 30 &&
+        cfg.address is string && cfg.address.size() >= 1 && cfg.address.size() <= 200 &&
+        cfg.phone is string && cfg.phone.size() <= 40 &&
+        cfg.email is string && cfg.email.size() <= 120 &&
+        cfg.vatRate is number && cfg.vatRate >= 0 && cfg.vatRate <= 0.5;
+    }
+
+    // ── Domain Validators ───────────────────────────────────────────────────
+    function isValidProduct(data, productId) {
+      let required = [
+        'id', 'name', 'category', 'description',
+        'price', 'stock', 'artwork', 'accentColor'
+      ];
+      let allowed = [
+        'id', 'name', 'category', 'description',
+        'price', 'stock', 'artwork', 'accentColor',
+        'imageUrl', 'updatedAt'
+      ];
+      return hasRequiredFields(required) &&
+        hasOnlyAllowedFields(allowed) &&
+        data.id is string && data.id == productId &&
+        data.id.size() >= 1 && data.id.size() <= 80 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.category in ['Zapatillas', 'Ropa', 'Complementos'] &&
+        data.description is string && data.description.size() <= 500 &&
+        data.price is number && data.price > 0 && data.price <= 100000 &&
+        data.stock is int && data.stock >= 0 && data.stock <= 100000 &&
+        data.artwork is string && data.artwork.size() >= 1 && data.artwork.size() <= 40 &&
+        data.accentColor is string && data.accentColor.size() >= 1 && data.accentColor.size() <= 30 &&
+        (!('imageUrl' in data) || isValidProductImage(data.imageUrl)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    function isValidUserDoc(data, userId) {
+      let required = [
+        'uid', 'role', 'name', 'email', 'phone',
+        'shoeSize', 'clothingSize', 'address', 'city', 'postalCode',
+        'preferredPayment', 'notifyDrops', 'notifyRestocks',
+        'favorites', 'neonColorId', 'intenseNeon',
+        'receiptSequence', 'fiscalConfig', 'updatedAt'
+      ];
+      return hasRequiredFields(required) &&
+        hasOnlyAllowedFields(required) &&
+        data.uid is string && data.uid == userId &&
+        data.role in ['client'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidEmailFormat(data.email) &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.shoeSize is string && data.shoeSize.size() >= 1 && data.shoeSize.size() <= 16 &&
+        data.clothingSize is string && data.clothingSize.size() >= 1 && data.clothingSize.size() <= 16 &&
+        data.address is string && data.address.size() <= 200 &&
+        data.city is string && data.city.size() <= 80 &&
+        data.postalCode is string && data.postalCode.size() <= 20 &&
+        isValidPaymentMethod(data.preferredPayment) &&
+        data.notifyDrops is bool &&
+        data.notifyRestocks is bool &&
+        data.favorites is list && data.favorites.size() <= 200 &&
+        data.neonColorId is string && data.neonColorId.size() >= 1 && data.neonColorId.size() <= 30 &&
+        data.intenseNeon is bool &&
+        data.receiptSequence is int && data.receiptSequence >= 1 && data.receiptSequence <= 1000000 &&
+        isValidFiscalMap(data.fiscalConfig) &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidCartItem(data, productId) {
+      let required = ['productId', 'quantity', 'updatedAt'];
+      return hasRequiredFields(required) &&
+        hasOnlyAllowedFields(required) &&
+        data.productId is string && data.productId == productId &&
+        data.productId.size() >= 1 && data.productId.size() <= 80 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 999 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidOrder(data, userId, orderId) {
+      let required = [
+        'uid', 'id', 'orderNumber', 'receiptId', 'receiptNumber',
+        'createdAt', 'status', 'lines', 'totalCents', 'paymentMethod',
+        'customerName', 'shippingAddress', 'estimatedDelivery'
+      ];
+      return hasRequiredFields(required) &&
+        hasOnlyAllowedFields(required) &&
+        data.uid is string && data.uid == userId &&
+        data.id is string && data.id == orderId &&
+        data.orderNumber is string && data.orderNumber.size() >= 1 && data.orderNumber.size() <= 40 &&
+        data.receiptId is string && data.receiptId.size() >= 1 && data.receiptId.size() <= 80 &&
+        data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 40 &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40 &&
+        data.status in ['Confirmado', 'Preparando', 'En reparto', 'Entregado', 'Cancelado'] &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 100 &&
+        data.totalCents is int && data.totalCents >= 0 && data.totalCents <= 100000000 &&
+        isValidPaymentMethod(data.paymentMethod) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.shippingAddress is string && data.shippingAddress.size() >= 1 && data.shippingAddress.size() <= 250 &&
+        data.estimatedDelivery is string && data.estimatedDelivery.size() >= 1 && data.estimatedDelivery.size() <= 40;
+    }
+
+    function isValidOrderStatusTransition(prev, next) {
+      return (prev == 'Confirmado' && (next == 'Preparando' || next == 'Cancelado')) ||
+        (prev == 'Preparando' && (next == 'En reparto' || next == 'Cancelado')) ||
+        (prev == 'En reparto' && (next == 'Entregado' || next == 'Cancelado'));
+    }
+
+    function isValidReceipt(data, userId, receiptId) {
+      let required = [
+        'uid', 'id', 'number', 'sequence', 'issuedAt',
+        'fiscalConfig', 'lines', 'subtotalBaseCents',
+        'vatRate', 'vatAmountCents', 'totalCents', 'paymentMethod'
+      ];
+      let allowed = [
+        'uid', 'id', 'number', 'sequence', 'issuedAt',
+        'fiscalConfig', 'lines', 'subtotalBaseCents',
+        'vatRate', 'vatAmountCents', 'totalCents', 'paymentMethod',
+        'cashTenderedCents', 'cashChangeCents'
+      ];
+      return hasRequiredFields(required) &&
+        hasOnlyAllowedFields(allowed) &&
+        data.uid is string && data.uid == userId &&
+        data.id is string && data.id == receiptId &&
+        data.number is string && data.number.size() >= 1 && data.number.size() <= 40 &&
+        data.sequence is int && data.sequence >= 1 && data.sequence <= 1000000 &&
+        data.issuedAt is string && data.issuedAt.size() >= 1 && data.issuedAt.size() <= 40 &&
+        isValidFiscalMap(data.fiscalConfig) &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 100 &&
+        data.subtotalBaseCents is int && data.subtotalBaseCents >= 0 &&
+        data.vatRate is number && data.vatRate >= 0 && data.vatRate <= 0.5 &&
+        data.vatAmountCents is int && data.vatAmountCents >= 0 &&
+        data.totalCents is int && data.totalCents >= 0 &&
+        isValidPaymentMethod(data.paymentMethod) &&
+        (!('cashTenderedCents' in data) || (data.cashTenderedCents is int && data.cashTenderedCents >= 0)) &&
+        (!('cashChangeCents' in data) || (data.cashChangeCents is int && data.cashChangeCents >= 0));
+    }
+
+    // ── Collection Rules ────────────────────────────────────────────────────
+
+    // Shared store catalog (authenticated users only)
+    match /products/{productId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && isValidProduct(request.resource.data, productId);
+      allow delete: if isAuthenticated();
+    }
+
+    // Strictly private user profile, preferences & store sequence metadata
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        uidUnchanged() &&
+        request.resource.data.role == 'client' &&
+        isValidUserDoc(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+        uidNotModified() &&
+        request.resource.data.role == resource.data.role &&
+        isValidUserDoc(request.resource.data, userId);
+      allow delete: if false;
+
+      match /cart/{productId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          userDocExists(userId) &&
+          isValidCartItem(request.resource.data, productId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /orders/{orderId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          userDocExists(userId) &&
+          uidUnchanged() &&
+          request.resource.data.status == 'Confirmado' &&
+          isValidOrder(request.resource.data, userId, orderId);
+        allow update: if isOwner(userId) &&
+          userDocExists(userId) &&
+          uidNotModified() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+          isValidOrderStatusTransition(resource.data.status, request.resource.data.status) &&
+          isValidOrder(request.resource.data, userId, orderId);
+        allow delete: if false;
+      }
+
+      match /receipts/{receiptId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          userDocExists(userId) &&
+          uidUnchanged() &&
+          isValidReceipt(request.resource.data, userId, receiptId);
+        allow update, delete: if false;
+      }
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
